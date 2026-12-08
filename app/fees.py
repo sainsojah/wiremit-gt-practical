@@ -36,6 +36,7 @@ _AMOUNT_TEXT = re.compile(r"^\d+(\.\d{1,2})?$")
 
 def calculate_fee(amount: Decimal | int | str) -> Decimal:
     """Return the fee for one transfer, in USD, rounded to cents."""
+    # True is a kind of int in Python, so it has to be rejected before the int branch.
     if isinstance(amount, bool) or not isinstance(amount, (Decimal, int, str)):
         raise TypeError("amount must be Decimal, int, or str")
     if isinstance(amount, str):
@@ -49,7 +50,9 @@ def calculate_fee(amount: Decimal | int | str) -> Decimal:
         raise ValueError(CENTS_MESSAGE)
 
     amount = amount.quantize(CENT)
+    # 3 percent, rounded half-up to the nearest cent. 67.50 * 3% is 2.025, which becomes 2.03.
     percentage = (amount * 3 / Decimal(100)).quantize(CENT, rounding=ROUND_HALF_UP)
+    # USD 2.00 minimum. 50 * 3% is 1.50, so the fee is 2.00.
     if percentage < MIN_FEE:
         return MIN_FEE
     return percentage
@@ -82,6 +85,7 @@ def parse_amount(value: object) -> Decimal:
     else:
         raise ValueError(CENTS_MESSAGE)
 
+    # An exponent of -3 means three decimal places, for example 10.001.
     exponent = amount.as_tuple().exponent
     if isinstance(exponent, int) and exponent < -2:
         raise ValueError(CENTS_MESSAGE)

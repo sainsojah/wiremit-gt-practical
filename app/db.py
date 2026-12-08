@@ -44,5 +44,6 @@ def connect() -> psycopg.Connection:
         row_factory=dict_row,
         connect_timeout=3,
     )
+    # "This month" and "older than 1 hour" follow the Harare calendar.
     connection.execute("SET TIME ZONE 'Africa/Harare'")
     return connection

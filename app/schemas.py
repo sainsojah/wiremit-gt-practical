@@ -20,6 +20,8 @@ class CreateTransfer(BaseModel):
     @field_validator("amount", mode="before")
     @classmethod
     def parse_money(cls, value: object) -> Decimal:
+        # Runs before Pydantic turns the value into a Decimal, so a JSON
+        # number is still the original float or string here.
         try:
             amount = parse_amount(value)
         except ValueError as exc:

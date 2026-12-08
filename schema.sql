@@ -38,6 +38,7 @@ CREATE TABLE transfers (
         REFERENCES recipients (id, customer_id),
     CONSTRAINT transfers_amount_in_range
         CHECK (amount >= 10.00 AND amount <= 1000.00),
+    -- Same rule as calculate_fee: 3 percent, rounded to cents, then at least 2.00.
     CONSTRAINT transfers_fee_matches_rule
         CHECK (fee = GREATEST(ROUND((amount * 3) / 100, 2), 2.00)),
     CONSTRAINT transfers_total_is_amount_plus_fee

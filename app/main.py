@@ -91,9 +91,9 @@ def get_db() -> Iterator[psycopg.Connection]:
     connection = connect()
     try:
         yield connection
-        connection.commit()
+        connection.commit()  # the handler returned normally
     except Exception:
-        connection.rollback()
+        connection.rollback()  # a 400, 404, or 409 rolls the write back
         raise
     finally:
         connection.close()
@@ -112,6 +112,7 @@ def validation_message(exc: ValidationError) -> str:
 
 
 def money_str(amount: Decimal) -> str:
+    # Strings in the JSON, so 2.00 stays "2.00" and is not sent as a float.
     return f"{amount.quantize(CENT):.2f}"
 
 
@@ -163,6 +164,7 @@ def health():
 
 @app.post("/transfers", status_code=201, response_model=Transfer)
 def create_transfer(body: CreateTransfer, connection: psycopg.Connection = Depends(get_db)):
+    # 400, because the brief groups a bad customer or recipient with invalid input.
     found = connection.execute(
         """
         SELECT
@@ -183,7 +185,7 @@ def create_transfer(body: CreateTransfer, connection: psycopg.Connection = Depen
         )
 
     fee = calculate_fee(body.amount)
-    total = (body.amount + fee).quantize(CENT)
+    total = (body.amount + fee).quantize(CENT)  # the customer pays both
     row = connection.execute(
         f"""
         INSERT INTO transfers (customer_id, recipient_id, amount, fee, total, status)
@@ -208,6 +210,7 @@ def get_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_
 
 @app.patch("/transfers/{transfer_id}/cancel", response_model=Transfer)
 def cancel_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_db)):
+    # Only a PENDING row matches. A second cancel updates nothing and becomes a 409.
     row = connection.execute(
         f"""
         UPDATE transfers
@@ -260,6 +263,6 @@ def list_transfers(
     if selected is not None:
         sql += " AND status = %s"
         parameters.append(selected)
-    sql += " ORDER BY created_at DESC, id DESC"
+    sql += " ORDER BY created_at DESC, id DESC"  # newest first; id breaks a tie
     rows = connection.execute(sql, parameters).fetchall()
     return [transfer_json(row) for row in rows]

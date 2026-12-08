@@ -169,6 +169,7 @@
     const rows = document.querySelector("#rows");
 
     function showResult(status, body) {
+      // textContent, so the API response is shown as text and not treated as HTML.
       createResult.textContent = status + "\n" + JSON.stringify(body, null, 2);
     }
 
@@ -261,7 +262,7 @@
         body: JSON.stringify({
           customerId: Number(data.get("customerId")),
           recipientId: Number(data.get("recipientId")),
-          amount: String(data.get("amount")).trim()
+          amount: String(data.get("amount")).trim()  // "100.00", so the cents stay exact
         })
       });
       showResult(result.status, result.body);
