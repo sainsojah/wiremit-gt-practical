@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wiremit transfers</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c1915;
+      --muted: #5c564c;
+      --line: #e4ddd0;
+      --paper: #f6f3ec;
+      --card: #fffdf8;
+      --green: #0f6e56;
+      --green-dark: #0b5342;
+      --amber: #8a5a00;
+      --red: #9b2c2c;
+      --grey: #66645f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    header {
+      background: var(--green-dark);
+      color: #f6f3ec;
+      padding: 1.25rem 1.5rem;
+    }
+    header h1 { margin: 0; font-size: 1.4rem; font-weight: 650; }
+    header p { margin: 0.35rem 0 0; color: #d7ebe4; }
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 1.25rem;
+      display: grid;
+      gap: 1rem;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 1rem 1.1rem 1.15rem;
+    }
+    h2 { margin: 0 0 0.75rem; font-size: 1.05rem; }
+    .health { font-weight: 650; }
+    .health.ok { color: var(--green); }
+    .health.bad { color: var(--red); }
+    form, .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+    label { display: grid; gap: 0.25rem; font-size: 0.85rem; color: var(--muted); }
+    input, select, button {
+      font: inherit;
+      color: var(--ink);
+      border-radius: 8px;
+      border: 1px solid #d9d0c2;
+      padding: 0.45rem 0.6rem;
+      background: white;
+    }
+    input { width: 9rem; }
+    button {
+      background: var(--green);
+      color: white;
+      border-color: var(--green);
+      cursor: pointer;
+    }
+    button.secondary { background: white; color: var(--ink); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    pre {
+      margin: 0.8rem 0 0;
+      padding: 0.75rem;
+      background: #f3efe6;
+      border-radius: 8px;
+      overflow: auto;
+      min-height: 2.5rem;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.45rem 0.35rem; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+    th { color: var(--muted); font-weight: 650; }
+    .table-wrap { overflow-x: auto; }
+    .PENDING { color: var(--amber); font-weight: 700; }
+    .PAID { color: var(--green); font-weight: 700; }
+    .FAILED { color: var(--red); font-weight: 700; }
+    .CANCELLED { color: var(--grey); font-weight: 700; }
+    .hint { color: var(--muted); font-size: 0.9rem; }
+    details { color: var(--muted); }
+    a { color: var(--green-dark); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Wiremit transfers</h1>
+    <p>Fee is 3% of the amount, at least USD 2.00. The customer pays the amount plus the fee.</p>
+  </header>
+  <main>
+    <section>
+      <p class="health" id="health">Checking the database…</p>
+      <p class="hint">API docs: <a href="/docs">/docs</a></p>
+    </section>
+
+    <section>
+      <h2>Create a transfer</h2>
+      <form id="create-form">
+        <label>Customer id <input name="customerId" type="number" min="1" value="1" required></label>
+        <label>Recipient id <input name="recipientId" type="number" min="1" value="1" required></label>
+        <label>Amount (USD) <input name="amount" inputmode="decimal" value="100.00" required></label>
+        <button type="submit" id="create-button">Create</button>
+        <button type="button" class="secondary" id="fill-valid">Fill a valid one</button>
+        <button type="button" class="secondary" id="fill-invalid">Fill an invalid amount</button>
+      </form>
+      <pre id="create-result">Nothing sent yet.</pre>
+      <p class="hint" id="last-id"></p>
+      <button type="button" class="secondary" id="cancel-last" hidden>Cancel this transfer</button>
+    </section>
+
+    <section>
+      <h2>A customer's transfers</h2>
+      <div class="row">
+        <label>Customer id <input id="list-customer" type="number" min="1" value="1"></label>
+        <label>Status
+          <select id="list-status">
+            <option value="">Any</option>
+            <option>PENDING</option>
+            <option>PAID</option>
+            <option>FAILED</option>
+            <option>CANCELLED</option>
+          </select>
+        </label>
+        <button type="button" id="reload">Load</button>
+      </div>
+      <p class="hint" id="list-message"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Id</th>
+              <th>Recipient</th>
+              <th>Amount</th>
+              <th>Fee</th>
+              <th>Total</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <details>
+        <summary>Sample ids loaded by seed.sql</summary>
+        <p>1 Tendai Moyo — recipients 1 Tanaka, 2 Kuda.</p>
+        <p>2 Rudo Ncube — recipients 3 Chipo, 4 Tapiwa.</p>
+        <p>3 Farai Dube — recipient 5, never sent.</p>
+        <p>4 Chiedza Sibanda — no recipient, never sent.</p>
+        <p>5 Nyasha Phiri — sent once, last month only.</p>
+      </details>
+    </section>
+  </main>
+  <script>
+    const health = document.querySelector("#health");
+    const createForm = document.querySelector("#create-form");
+    const createButton = document.querySelector("#create-button");
+    const createResult = document.querySelector("#create-result");
+    const lastId = document.querySelector("#last-id");
+    const cancelLast = document.querySelector("#cancel-last");
+    const listMessage = document.querySelector("#list-message");
+    const rows = document.querySelector("#rows");
+
+    function showResult(status, body) {
+      createResult.textContent = status + "\n" + JSON.stringify(body, null, 2);
+    }
+
+    async function callApi(path, options) {
+      const response = await fetch(path, options);
+      const text = await response.text();
+      let body = null;
+      if (text) {
+        try {
+          body = JSON.parse(text);
+        } catch (_error) {
+          body = { detail: text };
+        }
+      }
+      return { ok: response.ok, status: response.status, body };
+    }
+
+    async function refreshHealth() {
+      try {
+        const result = await callApi("/health");
+        if (result.ok) {
+          health.textContent = "Database reachable.";
+          health.className = "health ok";
+        } else {
+          health.textContent = "Database unreachable.";
+          health.className = "health bad";
+        }
+      } catch (_error) {
+        health.textContent = "API is not responding.";
+        health.className = "health bad";
+      }
+    }
+
+    function cell(text, className) {
+      const item = document.createElement("td");
+      item.textContent = text;
+      if (className) item.className = className;
+      return item;
+    }
+
+    async function loadTransfers() {
+      const customerId = document.querySelector("#list-customer").value;
+      const status = document.querySelector("#list-status").value;
+      const query = status ? "?status=" + encodeURIComponent(status) : "";
+      rows.replaceChildren();
+      const result = await callApi("/customers/" + customerId + "/transfers" + query);
+      if (!result.ok) {
+        listMessage.textContent = result.status + " " + (result.body && result.body.detail ? result.body.detail : "");
+        return;
+      }
+      const transfers = result.body || [];
+      listMessage.textContent = transfers.length + " transfer" + (transfers.length === 1 ? "" : "s") + ", newest first.";
+      for (const transfer of transfers) {
+        const row = document.createElement("tr");
+        row.append(
+          cell(String(transfer.id)),
+          cell(String(transfer.recipientId)),
+          cell(transfer.amount),
+          cell(transfer.fee),
+          cell(transfer.total),
+          cell(transfer.status, transfer.status),
+          cell(new Date(transfer.createdAt).toLocaleString())
+        );
+        const action = document.createElement("td");
+        if (transfer.status === "PENDING") {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          button.textContent = "Cancel";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            const cancelled = await callApi("/transfers/" + transfer.id + "/cancel", { method: "PATCH" });
+            showResult(cancelled.status, cancelled.body);
+            await loadTransfers();
+          });
+          action.append(button);
+        }
+        row.append(action);
+        rows.append(row);
+      }
+    }
+
+    createForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      createButton.disabled = true;
+      const data = new FormData(createForm);
+      const result = await callApi("/transfers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: Number(data.get("customerId")),
+          recipientId: Number(data.get("recipientId")),
+          amount: String(data.get("amount")).trim()
+        })
+      });
+      showResult(result.status, result.body);
+      createButton.disabled = false;
+      if (result.status === 201 && result.body) {
+        lastId.textContent = "Created transfer " + result.body.id + ". Cancel it once, then try again to see 409.";
+        cancelLast.hidden = false;
+        cancelLast.dataset.id = String(result.body.id);
+        document.querySelector("#list-customer").value = data.get("customerId");
+        await loadTransfers();
+      }
+    });
+
+    cancelLast.addEventListener("click", async () => {
+      cancelLast.disabled = true;
+      const result = await callApi("/transfers/" + cancelLast.dataset.id + "/cancel", { method: "PATCH" });
+      showResult(result.status, result.body);
+      cancelLast.disabled = false;
+      await loadTransfers();
+    });
+
+    document.querySelector("#fill-valid").addEventListener("click", () => {
+      createForm.customerId.value = "1";
+      createForm.recipientId.value = "1";
+      createForm.amount.value = "100.00";
+    });
+    document.querySelector("#fill-invalid").addEventListener("click", () => {
+      createForm.customerId.value = "1";
+      createForm.recipientId.value = "1";
+      createForm.amount.value = "5";
+    });
+    document.querySelector("#reload").addEventListener("click", loadTransfers);
+
+    refreshHealth().then(loadTransfers);
+  </script>
+</body>
+</html>
