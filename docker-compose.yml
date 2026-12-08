@@ -1,0 +1,50 @@
+# Local demo stack. The password below is a throwaway default, not a real secret.
+# Copy .env.example to .env if you want to change it. Do not commit .env.
+
+name: wiremit
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wiremit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wiremit}
+      POSTGRES_DB: ${POSTGRES_DB:-wiremit}
+      TZ: Africa/Harare
+    command: ["postgres", "-c", "timezone=Africa/Harare"]
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - ./queries.sql:/queries.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wiremit}:${POSTGRES_PASSWORD:-wiremit}@db:5432/${POSTGRES_DB:-wiremit}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
