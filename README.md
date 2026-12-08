@@ -24,7 +24,7 @@ The same formula is a `CHECK` on `transfers.fee`, so a bad fee cannot be stored 
 
 ## Assumptions
 
-- Money in JSON is a string with two decimals (`"100.00"`, `"3.00"`). A JSON number is also accepted. It is read from the original text, not via a binary float.
+- Money in JSON is a string with two decimals (`"100.00"`, `"3.00"`). A JSON number is also accepted. Either way it becomes a `Decimal` before the fee is calculated. The response sends money back as strings so cents are not lost.
 - On create, a missing customer or a recipient who belongs to someone else is **400**. The brief groups those checks with invalid input.
 - A missing transfer is **404**. Listing transfers for a customer id that does not exist is **404**. An empty history is **200** and `[]`.
 - Cancelling a transfer that does not exist is **404**. Cancelling one that is not `PENDING` is **409**.

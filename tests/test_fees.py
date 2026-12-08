@@ -55,9 +55,8 @@ def test_parse_amount_accepts_cents_and_rejects_a_third_decimal_place() -> None:
     assert parse_amount("66.67") == Decimal("66.67")
     assert parse_amount(Decimal("10.5")) == Decimal("10.50")
     assert parse_amount(10) == Decimal("10.00")
+    assert parse_amount(10.5) == Decimal("10.50")
     with pytest.raises(ValueError, match=CENTS_MESSAGE):
         parse_amount("10.001")
-    with pytest.raises(ValueError, match=CENTS_MESSAGE):
-        parse_amount(10.5)
     with pytest.raises(ValueError, match=CENTS_MESSAGE):
         parse_amount(True)

@@ -19,6 +19,7 @@ half-up and 2.02 half-even.
 
 from __future__ import annotations
 
+import math
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -70,9 +71,15 @@ def parse_amount(value: object) -> Decimal:
             amount = Decimal(text)
         except InvalidOperation as exc:
             raise ValueError(CENTS_MESSAGE) from exc
+    elif isinstance(value, float):
+        # JSON numbers arrive as floats. str(66.67) is "66.67", so the cents survive.
+        if not math.isfinite(value):
+            raise ValueError(CENTS_MESSAGE)
+        text = str(value)
+        if not _AMOUNT_TEXT.fullmatch(text):
+            raise ValueError(CENTS_MESSAGE)
+        amount = Decimal(text)
     else:
-        # A JSON number should already have been decoded with parse_float=Decimal.
-        # A bare float has been through binary floating point, so refuse it.
         raise ValueError(CENTS_MESSAGE)
 
     exponent = amount.as_tuple().exponent

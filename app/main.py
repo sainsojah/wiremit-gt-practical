@@ -2,14 +2,17 @@
 
 Create a PENDING transfer, read it, cancel it while it is still PENDING,
 and list one customer's transfers newest first.
+
+Each request opens one database connection. If the handler finishes, we commit.
+If it raises, we roll back. The handlers are ordinary functions, so the
+connection stays on the same thread that opened it.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
@@ -31,6 +34,7 @@ STATUSES = ("PENDING", "PAID", "FAILED", "CANCELLED")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Fixed column list. Handlers map these names to the JSON fields.
+# This text is not built from user input.
 TRANSFER_COLUMNS = """
     id,
     customer_id,
@@ -82,12 +86,8 @@ app = FastAPI(
 )
 
 
-async def get_db() -> AsyncIterator[psycopg.Connection]:
-    """One connection per request. Commit only when the handler returns normally.
-
-    This is async so the connection is opened and used on the same thread.
-    A psycopg connection must not move across threads.
-    """
+def get_db() -> Iterator[psycopg.Connection]:
+    """One connection per request. Commit only when the handler returns normally."""
     connection = connect()
     try:
         yield connection
@@ -111,23 +111,6 @@ def validation_message(exc: ValidationError) -> str:
     return f"{field}: {message}"
 
 
-async def read_transfer_request(request: Request) -> CreateTransfer:
-    """Decode JSON numbers with Decimal so 66.67 stays 66.67, not a binary float."""
-    raw = await request.body()
-    if not raw.strip():
-        raise HTTPException(status_code=400, detail="Request body is required")
-    try:
-        payload = json.loads(raw, parse_float=Decimal)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Request body must be valid JSON")
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Request body must be a JSON object")
-    try:
-        return CreateTransfer.model_validate(payload)
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=validation_message(exc)) from exc
-
-
 def money_str(amount: Decimal) -> str:
     return f"{amount.quantize(CENT):.2f}"
 
@@ -149,8 +132,8 @@ def transfer_json(row: dict) -> dict:
 
 
 @app.exception_handler(RequestValidationError)
-async def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    """Path and query errors use the same 400 shape as a bad transfer body."""
+def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """A bad path, query, or body is 400 with one clear message."""
     return JSONResponse(status_code=400, content={"detail": validation_message(exc)})
 
 
@@ -179,8 +162,7 @@ def health():
 
 
 @app.post("/transfers", status_code=201, response_model=Transfer)
-async def create_transfer(request: Request, connection: psycopg.Connection = Depends(get_db)):
-    body = await read_transfer_request(request)
+def create_transfer(body: CreateTransfer, connection: psycopg.Connection = Depends(get_db)):
     found = connection.execute(
         """
         SELECT
@@ -214,7 +196,7 @@ async def create_transfer(request: Request, connection: psycopg.Connection = Dep
 
 
 @app.get("/transfers/{transfer_id}", response_model=Transfer)
-async def get_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_db)):
+def get_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_db)):
     row = connection.execute(
         f"SELECT {TRANSFER_COLUMNS} FROM transfers WHERE id = %s",
         (transfer_id,),
@@ -225,7 +207,7 @@ async def get_transfer(transfer_id: int, connection: psycopg.Connection = Depend
 
 
 @app.patch("/transfers/{transfer_id}/cancel", response_model=Transfer)
-async def cancel_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_db)):
+def cancel_transfer(transfer_id: int, connection: psycopg.Connection = Depends(get_db)):
     row = connection.execute(
         f"""
         UPDATE transfers
@@ -251,12 +233,12 @@ async def cancel_transfer(transfer_id: int, connection: psycopg.Connection = Dep
 
 
 @app.get("/customers/{customer_id}/transfers", response_model=list[Transfer])
-async def list_transfers(
+def list_transfers(
     customer_id: int,
     status: str | None = Query(default=None),
     connection: psycopg.Connection = Depends(get_db),
 ):
-    # The value is checked, then bound as a parameter. It is not concatenated into SQL.
+    # Check the word, then pass it as a parameter. It is never pasted into the SQL text.
     selected = None
     if status is not None and status.strip() != "":
         selected = status.strip().upper()
