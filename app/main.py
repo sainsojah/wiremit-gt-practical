@@ -25,8 +25,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import ValidationError
 
 from app.db import connect
-from app.fees import CENT, calculate_fee
-from app.schemas import CreateTransfer, Transfer
+from app.fees import CENT, RANGE_MESSAGE, amount_in_range, calculate_fee, parse_amount
+from app.schemas import CreateTransfer, FeeQuote, Transfer
 
 logger = logging.getLogger("wiremit")
 
@@ -160,6 +160,25 @@ def health():
             content={"status": "error", "detail": "database unreachable"},
         )
     return {"status": "ok"}
+
+
+@app.get("/fees", response_model=FeeQuote)
+def quote_fee(amount: str = Query()):
+    """Price one amount. The page calls this before Create. Nothing is saved."""
+    try:
+        parsed = parse_amount(amount)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not amount_in_range(parsed):
+        raise HTTPException(status_code=400, detail=RANGE_MESSAGE)
+
+    fee = calculate_fee(parsed)
+    total = (parsed + fee).quantize(CENT)  # the customer pays both
+    return {
+        "amount": money_str(parsed),
+        "fee": money_str(fee),
+        "total": money_str(total),
+    }
 
 
 @app.post("/transfers", status_code=201, response_model=Transfer)

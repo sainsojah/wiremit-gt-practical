@@ -85,6 +85,8 @@
     .FAILED { color: var(--red); font-weight: 700; }
     .CANCELLED { color: var(--grey); font-weight: 700; }
     .hint { color: var(--muted); font-size: 0.9rem; }
+    .quote { margin: 0.85rem 0 0; font-weight: 650; }
+    .quote.bad { color: var(--red); }
     details { color: var(--muted); }
     a { color: var(--green-dark); }
   </style>
@@ -110,6 +112,7 @@
         <button type="button" class="secondary" id="fill-valid">Fill a valid one</button>
         <button type="button" class="secondary" id="fill-invalid">Fill an invalid amount</button>
       </form>
+      <p id="fee-preview" class="quote">Pricing this amount…</p>
       <pre id="create-result">Nothing sent yet.</pre>
       <p class="hint" id="last-id"></p>
       <button type="button" class="secondary" id="cancel-last" hidden>Cancel this transfer</button>
@@ -163,6 +166,7 @@
     const createForm = document.querySelector("#create-form");
     const createButton = document.querySelector("#create-button");
     const createResult = document.querySelector("#create-result");
+    const feePreview = document.querySelector("#fee-preview");
     const lastId = document.querySelector("#last-id");
     const cancelLast = document.querySelector("#cancel-last");
     const listMessage = document.querySelector("#list-message");
@@ -252,6 +256,32 @@
       }
     }
 
+    let feeTimer = null;
+
+    async function previewFee() {
+      // GET /fees uses calculate_fee and does not save a transfer.
+      const amount = String(createForm.amount.value).trim();
+      if (!amount) {
+        feePreview.textContent = "";
+        feePreview.className = "quote";
+        return;
+      }
+      const result = await callApi("/fees?amount=" + encodeURIComponent(amount));
+      if (result.ok && result.body) {
+        feePreview.textContent = "Fee " + result.body.fee + ". Customer pays " + result.body.total + ".";
+        feePreview.className = "quote";
+      } else {
+        const detail = result.body && result.body.detail ? result.body.detail : "Could not price this amount.";
+        feePreview.textContent = detail;
+        feePreview.className = "quote bad";
+      }
+    }
+
+    createForm.amount.addEventListener("input", () => {
+      clearTimeout(feeTimer);
+      feeTimer = setTimeout(previewFee, 200);
+    });
+
     createForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       createButton.disabled = true;
@@ -288,15 +318,18 @@
       createForm.customerId.value = "1";
       createForm.recipientId.value = "1";
       createForm.amount.value = "100.00";
+      previewFee();
     });
     document.querySelector("#fill-invalid").addEventListener("click", () => {
       createForm.customerId.value = "1";
       createForm.recipientId.value = "1";
       createForm.amount.value = "5";
+      previewFee();
     });
     document.querySelector("#reload").addEventListener("click", loadTransfers);
 
     refreshHealth().then(loadTransfers);
+    previewFee();
   </script>
 </body>
 </html>

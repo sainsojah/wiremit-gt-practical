@@ -10,33 +10,6 @@ I focused on the backend and the database. The API checks, the money handling, a
 
 Python is the language because the broken fee function was Python, and FastAPI keeps the validation and `/docs` small enough to walk through.
 
-## Plan
-
-The work is four pieces, in the order of the brief. Each one is small enough to open and explain.
-
-1. **Database.** `schema.sql` creates customers, recipients, and transfers. `seed.sql` loads fictional rows. `queries.sql` answers the three questions.
-2. **Fee.** `app/fees.py` replaces the broken function. The same rule is a `CHECK` on the transfers table.
-3. **API.** `app/main.py` creates a transfer, reads it, cancels it, and lists one customer's transfers. `tests/` proves the happy path and the bad input.
-4. **Run it.** `docker-compose.yml` starts Postgres and the API. GitHub Actions runs the tests on every push. The page at `/` is only there for the demo.
-
-### Ten minutes on the call
-
-| Minutes | What to show |
-| --- | --- |
-| 0–1 | `docker compose up --build`, then http://localhost:8000. The top line should say the database is reachable. |
-| 1–4 | Create customer 1, recipient 1, amount `100.00`. Fee **3.00**, total **103.00**, status `PENDING`. Then amount `5`: that is a **400**. Then customer 1 with recipient 3: that recipient belongs to Rudo, so that is a **400** too. |
-| 4–6 | Cancel the 100.00 transfer. Cancel it again. The second response is **409**, because it is no longer `PENDING`. |
-| 6–8 | `docker compose exec db psql -U wiremit -d wiremit -f /queries.sql` and talk through the three results below. |
-| 8–10 | One decision: the foreign key that ties a transfer to a recipient of the same customer. One improvement: there is no login, so the API trusts the `customerId` in the body. |
-
-### If they ask me to open a file
-
-- **`app/fees.py`** — three bugs in the old function, then two steps: 3% rounded to cents, then the USD 2.00 minimum. 50.00 → 2.00, 66.67 → 2.00, 100.00 → 3.00.
-- **`schema.sql`** — `transfers_recipient_belongs_to_customer` and `transfers_fee_matches_rule`. The database keeps the rule even if the API check is skipped.
-- **`app/main.py`** — `get_db` commits when the handler finishes and rolls back when it raises. Create returns 400 for a bad customer or recipient. Cancel updates only a `PENDING` row.
-- **`app/db.py`** — `DATABASE_URL` comes from the environment. Every connection sets the timezone to Africa/Harare.
-- **`queries.sql`** — (a) pending and older than one hour, (b) this month's sums, highest first, (c) `NOT EXISTS` for people who have never sent. Farai has a saved recipient and still belongs in (c). Nyasha sent last month, so she is in neither (b) nor (c).
-
 ## Fee fix
 
 The original function had three bugs:
@@ -48,6 +21,8 @@ The original function had three bugs:
 `calculate_fee` in `app/fees.py` uses `Decimal`, charges `amount * 3 / 100`, rounds half-up to cents, then applies the minimum. Half-up matches `ROUND` on PostgreSQL `NUMERIC`. Example: 67.50 × 3% is 2.025, which is **2.03**, not 2.02. The published row 66.67 × 3% is 2.0001, which is **2.00**.
 
 The same formula is a `CHECK` on `transfers.fee`, so a bad fee cannot be stored even if the API is bypassed.
+
+`GET /fees?amount=100.00` returns that price and does not save a transfer. The page calls it while you type, so the fee on screen is the fee `calculate_fee` will store.
 
 ## Assumptions
 

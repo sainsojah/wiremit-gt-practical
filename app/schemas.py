@@ -31,6 +31,14 @@ class CreateTransfer(BaseModel):
         return amount
 
 
+class FeeQuote(BaseModel):
+    """The price of a transfer before it is saved."""
+
+    amount: str
+    fee: str
+    total: str
+
+
 class Transfer(BaseModel):
     id: int
     customerId: int

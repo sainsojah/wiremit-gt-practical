@@ -37,6 +37,24 @@ def test_health_when_the_database_cannot_be_reached(client, monkeypatch) -> None
     assert response.json() == {"status": "error", "detail": "database unreachable"}
 
 
+def test_fee_quote_uses_calculate_fee_and_saves_nothing(client, connection) -> None:
+    before = connection.execute("SELECT COUNT(*) AS total FROM transfers").fetchone()["total"]
+    hundred = client.get("/fees", params={"amount": "100.00"})
+    half_up = client.get("/fees", params={"amount": "67.50"})
+    assert hundred.status_code == 200
+    assert hundred.json() == {"amount": "100.00", "fee": "3.00", "total": "103.00"}
+    assert half_up.status_code == 200
+    assert half_up.json() == {"amount": "67.50", "fee": "2.03", "total": "69.53"}
+    after = connection.execute("SELECT COUNT(*) AS total FROM transfers").fetchone()["total"]
+    assert after == before
+
+
+def test_fee_quote_rejects_an_amount_outside_the_range(client) -> None:
+    response = client.get("/fees", params={"amount": "5"})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "amount must be between 10.00 and 1000.00 USD"
+
+
 def test_home_page_is_served(client) -> None:
     response = client.get("/")
     assert response.status_code == 200
